@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Fleet Dashboard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/orgchart/5.0.0/css/jquery.orgchart.min.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/orgchart/5.0.0/js/jquery.orgchart.min.js"></script>
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+<style>
+body { margin:0; font-family:sans-serif; background:#f7f7f7; }
+#viewContainer { padding:10px; }
+
+.fleetTop { display:flex; gap:10px; height:300px; position:relative; }
+.leftPanel, .rightPanel { flex:1; height:100%; position:relative; }
+#fleetMap, #orgChartDiv { width:100%; height:100%; border:1px solid #ccc; }
+
+#orgChartControls {
+  position:absolute; top:10px; left:10px; z-index:1000;
+  display:flex; gap:2px;
+}
+#orgChartControls button { width:30px; height:30px; font-size:18px; cursor:pointer; border:none; background:white; border-radius:3px; }
+
+.tableFleet { width:100%; border-collapse:collapse; font-size:0.9em; margin-top:10px; }
+.tableFleet th, .tableFleet td { border:1px solid #ccc; padding:5px; text-align:center; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tableFleet th { background:#007bff; color:white; }
+.entryBtn { padding:2px 6px; margin:0 2px; border:none; border-radius:3px; color:white; cursor:pointer; font-size:0.8em; }
+.entryBtn.edit { background:#28a745; }
+.entryBtn.delete { background:#dc3545; }
+
+button.addBtn { margin:5px 5px 5px 0; padding:8px 16px; border:none; background:#28a745; color:white; cursor:pointer; border-radius:3px; }
+
+#fleetSearch { margin:10px 0; padding:5px; width:300px; }
+
+.orgchart .node.green .title, .orgchart .node.green .content { background-color: #28a745; color: white; }
+.orgchart .node.orange .title, .orgchart .node.orange .content { background-color: #fd7e14; color: white; }
+.orgchart .node.red .title, .orgchart .node.red .content { background-color: #dc3545; color: white; }
+.orgchart .node.blue .title, .orgchart .node.blue .content { background-color: #007bff; color: white; }
+
+.placement-mode { cursor: crosshair !important; }
+
+.rightPanel { position: relative; }
+.inlineForm { 
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: #fff;
+  padding: 8px;
+  box-sizing: border-box;
+  z-index: 1000;
+  display: none;
+  overflow: hidden;
+}
+.inlineForm h3 { margin: 0 0 6px 0; text-align: center; font-size: 1.1em; }
+.inlineForm .form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+  height: calc(100% - 65px);
+}
+.inlineForm .full-width { grid-column: 1 / -1; }
+.inlineForm label { font-size: 0.78em; font-weight: bold; margin-bottom: 1px; display: block; }
+.inlineForm input, .inlineForm select { width: 100%; padding: 4px; box-sizing: border-box; border-radius: 3px; border: 1px solid #ccc; font-size: 0.82em; }
+.inlineForm .button-row { 
+  grid-column: 1 / -1; 
+  display: flex; 
+  justify-content: center; 
+  margin-top: 4px; 
+}
+.inlineForm button { padding: 5px 10px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.82em; margin: 0 3px; }
+.inlineForm button.geo-btn { background: #007bff; color: white; width: 100%; margin: 5px 0; padding: 6px; font-size: 0.85em; }
+.inlineForm button#saveForm, .inlineForm button#saveAdd, .inlineForm button#saveEmployee { background: #28a745; color: white; }
+.inlineForm button#cancelForm, .inlineForm button#cancelAdd, .inlineForm button#cancelEmployee { background: #dc3545; color: white; }
+
+/* Employee & Vehicle Profiles */
+#employeeProfile, #vehicleProfile { display:none; padding:20px; background:#fff; border:1px solid #ccc; border-radius:8px; margin-top:10px; }
+.bento-grid { display:grid; grid-template-columns: 1fr 1fr; gap:15px; margin-top:20px; }
+.bento-card { background:#f8f9fa; padding:15px; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1); }
+.bento-card h4 { margin:0 0 10px 0; }
+.bento-full { grid-column:1 / -1; }
+.bento-vehicles, .bento-history { max-height:250px; overflow-y:auto; }
+.history-entry { margin-bottom:8px; font-size:0.9em; padding:6px; background:#eee; border-radius:4px; }
+.vehicle-detail { margin-bottom:12px; padding:10px; background:#eee; border-radius:6px; }
+</style>
+</head>
+<body>
+
+<div id="viewContainer">
+
+<div id="fleetView">
+  <div class="fleetTop">
+    <div class="leftPanel"><div id="fleetMap"></div></div>
+    <div class="rightPanel">
+      <div id="orgChartDiv"></div>
+      <div id="orgChartControls">
+        <button onclick="orgChart.zoom(true)">+</button>
+        <button onclick="orgChart.zoom(false)">−</button>
+        <button onclick="toggleFullscreen()">⛶</button>
+      </div>
+      <!-- Edit Vehicle Form -->
+      <div id="inlineForm" class="inlineForm">
+        <h3>Edit Vehicle</h3>
+        <div class="form-grid">
+          <div class="full-width">
+            <label>Assigned Employee</label>
+            <select id="formEmployee"></select>
+          </div>
+          <div>
+            <label>ID (auto-assigned)</label>
+            <input type="text" id="formID" disabled>
+          </div>
+          <div>
+            <label>Name</label>
+            <input type="text" id="formName">
+          </div>
+          <div>
+            <label>Last Maintenance</label>
+            <input type="date" id="formLastMaintenance">
+          </div>
+          <div>
+            <label>Override Status</label>
+            <select id="formManualStatus">
+              <option value="Ready">Ready (auto)</option>
+              <option value="In Shop">In Shop (Red)</option>
+              <option value="Broken Down">Broken Down (Red)</option>
+            </select>
+          </div>
+          <div class="full-width">
+            <button class="geo-btn" onclick="activatePlacement('form')">Place on Map (click map)</button>
+          </div>
+          <div class="full-width">
+            <button class="geo-btn" onclick="useMyLocation('form')">Use My Current Location</button>
+          </div>
+          <div class="button-row">
+            <button id="saveForm">Save</button>
+            <button id="cancelForm">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Add Vehicle Form -->
+      <div id="addForm" class="inlineForm">
+        <h3>Add New Vehicle</h3>
+        <div class="form-grid">
+          <div class="full-width">
+            <label>Assigned Employee</label>
+            <select id="addEmployee"></select>
+          </div>
+          <div>
+            <label>Vehicle Name</label>
+            <input type="text" id="addName">
+          </div>
+          <div>
+            <label>Last Maintenance</label>
+            <input type="date" id="addLastMaintenance">
+          </div>
+          <div>
+            <label>Override Status</label>
+            <select id="addManualStatus">
+              <option value="Ready">Ready (auto)</option>
+              <option value="In Shop">In Shop (Red)</option>
+              <option value="Broken Down">Broken Down (Red)</option>
+            </select>
+          </div>
+          <div class="full-width">
+            <button class="geo-btn" onclick="activatePlacement('add')">Place on Map (click map)</button>
+          </div>
+          <div class="full-width">
+            <button class="geo-btn" onclick="useMyLocation('add')">Use My Current Location</button>
+          </div>
+          <div class="button-row">
+            <button id="saveAdd">Add Vehicle</button>
+            <button id="cancelAdd">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Add Employee Form -->
+      <div id="addEmployeeForm" class="inlineForm">
+        <h3>Add New Employee</h3>
+        <div class="form-grid">
+          <div>
+            <label>Name</label>
+            <input type="text" id="employeeName">
+          </div>
+          <div>
+            <label>Role</label>
+            <input type="text" id="employeeRole">
+          </div>
+          <div>
+            <label>Email (optional)</label>
+            <input type="email" id="employeeEmail">
+          </div>
+          <div>
+            <label>Phone (optional)</label>
+            <input type="tel" id="employeePhone">
+          </div>
+          <div class="button-row full-width">
+            <button id="saveEmployee">Add Employee</button>
+            <button id="cancelEmployee">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="addBtn" onclick="showAddForm()">Add Vehicle</button>
+  <button class="addBtn" onclick="showAddEmployeeForm()">Add Employee</button>
+  <input type="text" id="fleetSearch" placeholder="Search vehicles...">
+  <div id="tableContainer">
+    <table class="tableFleet">
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Status</th><th>Assigned Employee</th><th>Last Seen</th><th>Actions</th></tr>
+      </thead>
+      <tbody id="fleetTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Employee Profile -->
+<div id="employeeProfile" style="display:none">
+  <button onclick="backToFleet()">← Back to Fleet</button>
+  <h2 id="profileName"></h2>
+  <p><strong>Role:</strong> <span id="profileRole"></span> | <strong>Email:</strong> <span id="profileEmail"></span> | <strong>Phone:</strong> <span id="profilePhone"></span></p>
+  <div class="bento-grid">
+    <div class="bento-card">
+      <h4>Quick Stats</h4>
+      <p>Vehicles Assigned: <strong id="statVehicles">0</strong></p>
+      <p>Overdue/Soon: <strong id="statOverdue">0</strong></p>
+      <p>In Shop/Broken: <strong id="statRed">0</strong></p>
+    </div>
+    <div class="bento-card bento-full bento-vehicles">
+      <h4>Currently Assigned Vehicles</h4>
+      <div id="profileVehicles"></div>
+    </div>
+    <div class="bento-card bento-full bento-history">
+      <h4>Assignment History</h4>
+      <div id="profileHistory"></div>
+    </div>
+    <div class="bento-card bento-full">
+      <button class="entryBtn delete" onclick="deleteCurrentEmployee()">Delete This Employee</button>
+    </div>
+  </div>
+</div>
+
+<!-- Vehicle Profile -->
+<div id="vehicleProfile" style="display:none">
+  <button onclick="backToFleet()">← Back to Fleet</button>
+  <h2 id="vProfileID"></h2>
+  <p><strong>Name:</strong> <span id="vProfileName"></span></p>
+  <p><strong>Status:</strong> <span id="vProfileStatus"></span></p>
+  <p><strong>Last Maintenance:</strong> <span id="vProfileMaintenance"></span></p>
+  <p><strong>Last Seen:</strong> <span id="vProfileLastSeen"></span></p>
+  <p><strong>Current Assigned Employee:</strong> <span id="vProfileEmployee"></span></p>
+  <div class="bento-card bento-full bento-history">
+    <h4>Assignment History</h4>
+    <div id="vProfileHistory"></div>
+  </div>
+</div>
+
+</div>
+
+<script>
+const CURRENT_DATE = new Date('2025-12-24');
+
+let employees = JSON.parse(localStorage.getItem('employees')) || [
+  {id: 1, name: "John Smith", role: "Driver", email: "john@example.com", phone: "555-0101"},
+  {id: 2, name: "Jane Doe", role: "Technician", email: "jane@example.com", phone: "555-0102"},
+  {id: 3, name: "Mike Johnson", role: "Driver", email: "mike@example.com", phone: "555-0103"}
+];
+
+let vehicles = JSON.parse(localStorage.getItem('vehicles')) || [
+  {id: "V001", name: "Ford F-150", lastMaintenance: "2025-11-20", manualStatus: "Ready", employeeId: 1, lat: 39.8, lng: -82.9, lastSeen: "2025-12-23"},
+  {id: "V002", name: "Chevy Silverado", lastMaintenance: "2025-10-15", manualStatus: "Ready", employeeId: 1, lat: 39.7, lng: -83, lastSeen: "2025-12-22"},
+  {id: "V003", name: "Toyota Tacoma", lastMaintenance: "2025-09-01", manualStatus: "Ready", employeeId: 2, lat: 40, lng: -82.5, lastSeen: "2025-12-21"},
+  {id: "V004", name: "Ram 1500", lastMaintenance: "2025-12-01", manualStatus: "In Shop", employeeId: 3, lat: 39.9, lng: -82.8, lastSeen: "2025-12-20"},
+  {id: "V005", name: "Honda Ridgeline", lastMaintenance: "2025-08-20", manualStatus: "Ready", employeeId: 2, lat: 39.6, lng: -83.1, lastSeen: "2025-12-23"},
+  {id: "V006", name: "GMC Sierra", lastMaintenance: "2025-11-10", manualStatus: "Broken Down", employeeId: 1, lat: 39.85, lng: -82.95, lastSeen: "2025-12-19"}
+];
+
+let assignmentHistory = JSON.parse(localStorage.getItem('assignmentHistory')) || [];
+
+// Initial logging if empty
+if (assignmentHistory.length === 0) {
+  vehicles.forEach(v => {
+    if (v.employeeId) {
+      assignmentHistory.push({
+        vehicleId: v.id,
+        fromEmployeeId: null,
+        toEmployeeId: v.employeeId,
+        timestamp: CURRENT_DATE.toISOString()
+      });
+    }
+  });
+}
+
+function saveData() {
+  localStorage.setItem('employees', JSON.stringify(employees));
+  localStorage.setItem('vehicles', JSON.stringify(vehicles));
+  localStorage.setItem('assignmentHistory', JSON.stringify(assignmentHistory));
+}
+
+function logAssignment(vehicleId, oldEmployeeId, newEmployeeId) {
+  assignmentHistory.push({
+    vehicleId,
+    fromEmployeeId: oldEmployeeId,
+    toEmployeeId: newEmployeeId,
+    timestamp: new Date().toISOString()
+  });
+  saveData();
+}
+
+function generateVehicleId() {
+  const maxId = vehicles.reduce((max, v) => {
+    const num = parseInt(v.id.substring(1)) || 0;
+    return Math.max(max, num);
+  }, 0);
+  return "V" + String(maxId + 1).padStart(3, '0');
+}
+
+function populateEmployeeSelect(selectId) {
+  const select = document.getElementById(selectId);
+  select.innerHTML = '<option value="">-- Select Employee --</option>';
+  employees.forEach(emp => {
+    const opt = document.createElement('option');
+    opt.value = emp.id;
+    opt.textContent = emp.name + " (" + emp.role + ")";
+    select.appendChild(opt);
+  });
+}
+
+let fleetMap, markers = [], orgChart, drawnItems, tempMarker = null, placementActive = false, activeFormPrefix = null, currentProfileEmployeeId = null;
+
+function getEffectiveStatus(vehicle) {
+  if (vehicle.manualStatus === "In Shop" || vehicle.manualStatus === "Broken Down") {
+    return vehicle.manualStatus;
+  }
+  const lastDate = new Date(vehicle.lastMaintenance);
+  const daysSince = Math.floor((CURRENT_DATE - lastDate) / (1000 * 60 * 60 * 24));
+  if (daysSince > 35) return "Overdue";
+  if (daysSince > 25) return "Due Soon";
+  return "Ready";
+}
+
+function getStatusClass(status) {
+  if (status === "Broken Down" || status === "In Shop") return "red";
+  if (status === "Overdue" || status === "Due Soon") return "orange";
+  return "green";
+}
+
+function setLatLng(lat, lng) {
+  if (activeFormPrefix === 'add') {
+    window.tempLat = lat;
+    window.tempLng = lng;
+  } else if (activeFormPrefix === 'form') {
+    const i = parseInt(document.getElementById('inlineForm').dataset.index);
+    vehicles[i].lat = lat;
+    vehicles[i].lng = lng;
+  }
+
+  if (tempMarker) fleetMap.removeLayer(tempMarker);
+  tempMarker = L.marker([lat, lng]).addTo(fleetMap).bindPopup("Vehicle position").openPopup();
+}
+
+function activatePlacement(prefix) {
+  activeFormPrefix = prefix;
+  placementActive = true;
+  fleetMap.getContainer().classList.add('placement-mode');
+  alert("Click anywhere on the map to place the vehicle.");
+}
+
+function useMyLocation(prefix) {
+  activeFormPrefix = prefix;
+  fleetMap.locate({setView: true, maxZoom: 15});
+}
+
+function deactivatePlacement() {
+  placementActive = false;
+  fleetMap.getContainer().classList.remove('placement-mode');
+}
+
+function backToFleet() {
+  document.getElementById("employeeProfile").style.display = "none";
+  document.getElementById("vehicleProfile").style.display = "none";
+  document.getElementById("fleetView").style.display = "block";
+}
+
+function showVehicleProfile(vehicleId) {
+  const v = vehicles.find(v => v.id === vehicleId);
+  if (!v) return;
+  document.getElementById("vProfileID").textContent = v.id;
+  document.getElementById("vProfileName").textContent = v.name;
+  document.getElementById("vProfileStatus").textContent = getEffectiveStatus(v);
+  document.getElementById("vProfileMaintenance").textContent = v.lastMaintenance;
+  document.getElementById("vProfileLastSeen").textContent = v.lastSeen;
+  const emp = employees.find(e => e.id === v.employeeId);
+  document.getElementById("vProfileEmployee").textContent = emp ? emp.name : "Unassigned";
+
+  const historyList = document.getElementById("vProfileHistory");
+  historyList.innerHTML = "";
+  const relevantHistory = assignmentHistory.filter(h => h.vehicleId === v.id);
+  relevantHistory.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+  relevantHistory.forEach(h => {
+    const fromEmp = employees.find(e => e.id === h.fromEmployeeId);
+    const toEmp = employees.find(e => e.id === h.toEmployeeId);
+    const div = document.createElement('div');
+    div.className = "history-entry";
+    div.textContent = `${fromEmp ? fromEmp.name : "Unassigned"} → ${toEmp ? toEmp.name : "Unassigned"} on ${new Date(h.timestamp).toLocaleDateString()}`;
+    historyList.appendChild(div);
+  });
+
+  document.getElementById("fleetView").style.display = "none";
+  document.getElementById("vehicleProfile").style.display = "block";
+}
+
+function showEmployeeProfile(empId) {
+  currentProfileEmployeeId = empId;
+  const emp = employees.find(e => e.id === empId);
+  if (!emp) return;
+  document.getElementById("profileName").textContent = emp.name;
+  document.getElementById("profileRole").textContent = emp.role;
+  document.getElementById("profileEmail").textContent = emp.email || "N/A";
+  document.getElementById("profilePhone").textContent = emp.phone || "N/A";
+
+  const assigned = vehicles.filter(v => v.employeeId === empId);
+  document.getElementById("statVehicles").textContent = assigned.length;
+  document.getElementById("statOverdue").textContent = assigned.filter(v => ["Overdue","Due Soon"].includes(getEffectiveStatus(v))).length;
+  document.getElementById("statRed").textContent = assigned.filter(v => v.manualStatus !== "Ready").length;
+
+  const vehList = document.getElementById("profileVehicles");
+  vehList.innerHTML = "";
+  assigned.forEach(v => {
+    const status = getEffectiveStatus(v);
+    const div = document.createElement('div');
+    div.className = "vehicle-detail";
+    div.innerHTML = `<strong><a href="#" onclick="showVehicleProfile('${v.id}')">${v.id} - ${v.name}</a></strong><br>Status: <span style="font-weight:bold;color:${getStatusClass(status) === 'green' ? '#28a745' : getStatusClass(status) === 'orange' ? '#fd7e14' : '#dc3545'}">${status}</span>`;
+    vehList.appendChild(div);
+  });
+
+  const historyList = document.getElementById("profileHistory");
+  historyList.innerHTML = "";
+  const relevantHistory = assignmentHistory.filter(h => h.toEmployeeId === empId || h.fromEmployeeId === empId);
+  relevantHistory.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+  if (relevantHistory.length === 0) {
+    historyList.innerHTML = "<p>No assignment history yet.</p>";
+  } else {
+    relevantHistory.forEach(h => {
+      const fromEmp = employees.find(e => e.id === h.fromEmployeeId);
+      const toEmp = employees.find(e => e.id === h.toEmployeeId);
+      const div = document.createElement('div');
+      div.className = "history-entry";
+      div.innerHTML = `<strong>${h.vehicleId}</strong>: ${fromEmp ? fromEmp.name : "Unassigned"} → ${toEmp ? toEmp.name : "Unassigned"} on ${new Date(h.timestamp).toLocaleDateString()}`;
+      historyList.appendChild(div);
+    });
+  }
+
+  document.getElementById("fleetView").style.display = "none";
+  document.getElementById("employeeProfile").style.display = "block";
+}
+
+function deleteCurrentEmployee() {
+  if (!currentProfileEmployeeId) return;
+  if (!confirm("Delete this employee and unassign all their vehicles?")) return;
+  // Unassign all vehicles
+  vehicles.forEach(v => {
+    if (v.employeeId === currentProfileEmployeeId) {
+      logAssignment(v.id, currentProfileEmployeeId, null);
+      v.employeeId = null;
+    }
+  });
+  // Remove employee
+  employees = employees.filter(e => e.id !== currentProfileEmployeeId);
+  saveData();
+  backToFleet();
+  renderFleet();
+}
+
+function renderFleet(){
+  if (!fleetMap) {
+    fleetMap = L.map('fleetMap').setView([39.8, -82.9], 10);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(fleetMap);
+
+    L.Control.geocoder({
+      defaultMarkGeocode: false
+    }).on('markgeocode', function(e) {
+      const latlng = e.geocode.center;
+      if (activeFormPrefix) setLatLng(latlng.lat, latlng.lng);
+    }).addTo(fleetMap);
+
+    fleetMap.on('click', function(e) {
+      if (placementActive && activeFormPrefix) {
+        setLatLng(e.latlng.lat, e.latlng.lng);
+        deactivatePlacement();
+      }
+    });
+
+    fleetMap.on('locationfound', function(e) {
+      if (activeFormPrefix) setLatLng(e.latlng.lat, e.latlng.lng);
+    });
+  }
+
+  markers.forEach(m => fleetMap.removeLayer(m));
+  markers = [];
+  vehicles.forEach((v, i) => {
+    if (v.lat && v.lng) {
+      const status = getEffectiveStatus(v);
+      const emp = employees.find(e => e.id === v.employeeId);
+      const m = L.marker([v.lat, v.lng]).addTo(fleetMap)
+        .bindPopup(`<b><a href="#" onclick="showVehicleProfile('${v.id}')">${v.id} - ${v.name}</a></b><br>Status: ${status}<br>Assigned: <a href="#" onclick="showEmployeeProfile(${v.employeeId || ''})">${emp ? emp.name : 'Unassigned'}</a>`);
+      markers.push(m);
+    }
+  });
+
+  const tbody = document.getElementById("fleetTableBody");
+  tbody.innerHTML = "";
+  vehicles.forEach((v, i) => {
+    const status = getEffectiveStatus(v);
+    const emp = employees.find(e => e.id === v.employeeId);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><a href="#" onclick="showVehicleProfile('${v.id}')">${v.id}</a></td>
+      <td>${v.name}</td>
+      <td>${status}</td>
+      <td><a href="#" onclick="showEmployeeProfile(${v.employeeId || ''})">${emp ? emp.name : 'Unassigned'}</a></td>
+      <td>${v.lastSeen}</td>
+      <td>
+        <button class="entryBtn edit" onclick="editVehicle(${i})">Edit</button>
+        <button class="entryBtn delete" onclick="deleteVehicle(${i})">Delete</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+
+  const datasource = { name: "Fleet Manager", title: "Root", className: "blue", children: [] };
+  const employeeNodes = {};
+
+  const employeeStatus = {};
+  vehicles.forEach(v => {
+    const status = getEffectiveStatus(v);
+    const empId = v.employeeId;
+    if (empId && !employeeStatus[empId]) employeeStatus[empId] = "Ready";
+    if (empId) {
+      const severity = { "Broken Down": 3, "In Shop": 3, "Overdue": 2, "Due Soon": 2, "Ready": 1 };
+      const current = severity[employeeStatus[empId]] || 1;
+      const newSev = severity[status] || 1;
+      if (newSev > current) employeeStatus[empId] = status;
+    }
+  });
+
+  employees.forEach(emp => {
+    const empCls = getStatusClass(employeeStatus[emp.id] || "Ready");
+    const empNode = { name: emp.name, title: emp.role, className: empCls, children: [] };
+    datasource.children.push(empNode);
+    employeeNodes[emp.id] = empNode;
+  });
+
+  vehicles.forEach(v => {
+    const status = getEffectiveStatus(v);
+    const vehicleCls = getStatusClass(status);
+    if (v.employeeId && employeeNodes[v.employeeId]) {
+      employeeNodes[v.employeeId].children.push({
+        name: v.id,
+        title: v.name + "<br>" + status,
+        className: vehicleCls
+      });
+    }
+  });
+
+  $('#orgChartDiv').empty().orgchart({
+    data: datasource,
+    nodeContent: "title",
+    pan: true,
+    zoom: true,
+    direction: "t2b"
+  });
+}
+
+function editVehicle(i){
+  const v = vehicles[i];
+  activeFormPrefix = 'form';
+  const form = document.getElementById("inlineForm");
+  form.style.display = "block";
+  form.dataset.index = i;
+  document.getElementById("formID").value = v.id;
+  document.getElementById("formName").value = v.name;
+  document.getElementById("formLastMaintenance").value = v.lastMaintenance;
+  document.getElementById("formManualStatus").value = v.manualStatus || "Ready";
+  populateEmployeeSelect("formEmployee");
+  document.getElementById("formEmployee").value = v.employeeId || "";
+}
+
+function showAddForm(){
+  activeFormPrefix = 'add';
+  const form = document.getElementById("addForm");
+  form.style.display = "block";
+  document.getElementById("addName").value = "";
+  document.getElementById("addLastMaintenance").value = CURRENT_DATE.toISOString().slice(0,10);
+  document.getElementById("addManualStatus").value = "Ready";
+  populateEmployeeSelect("addEmployee");
+  document.getElementById("addEmployee").value = "";
+  window.tempLat = null;
+  window.tempLng = null;
+}
+
+function showAddEmployeeForm(){
+  const form = document.getElementById("addEmployeeForm");
+  form.style.display = "block";
+  document.getElementById("employeeName").value = "";
+  document.getElementById("employeeRole").value = "";
+  document.getElementById("employeeEmail").value = "";
+  document.getElementById("employeePhone").value = "";
+}
+
+document.getElementById("saveForm").onclick = () => {
+  const i = parseInt(document.getElementById("inlineForm").dataset.index);
+  const v = vehicles[i];
+  const oldEmployeeId = v.employeeId;
+  v.name = document.getElementById("formName").value.trim();
+  v.lastMaintenance = document.getElementById("formLastMaintenance").value;
+  v.manualStatus = document.getElementById("formManualStatus").value;
+  const newEmployeeId = parseInt(document.getElementById("formEmployee").value) || null;
+  v.employeeId = newEmployeeId;
+  if (oldEmployeeId !== newEmployeeId) {
+    logAssignment(v.id, oldEmployeeId, newEmployeeId);
+  }
+  if (!v.lat || !v.lng) return alert("Please set a location.");
+  document.getElementById("inlineForm").style.display = "none";
+  activeFormPrefix = null;
+  deactivatePlacement();
+  if (tempMarker) { fleetMap.removeLayer(tempMarker); tempMarker = null; }
+  saveData();
+  renderFleet();
+};
+
+document.getElementById("saveAdd").onclick = () => {
+  const name = document.getElementById("addName").value.trim();
+  const lastMaintenance = document.getElementById("addLastMaintenance").value;
+  const manualStatus = document.getElementById("addManualStatus").value;
+  const employeeId = parseInt(document.getElementById("addEmployee").value) || null;
+  if (!name || !lastMaintenance || employeeId === null) return alert("Please fill all required fields and select an employee.");
+  if (!window.tempLat || !window.tempLng) return alert("Please set a location.");
+  const newId = generateVehicleId();
+  vehicles.push({
+    id: newId, name, lastMaintenance, manualStatus, employeeId,
+    lat: window.tempLat, lng: window.tempLng,
+    lastSeen: CURRENT_DATE.toISOString().split('T')[0]
+  });
+  logAssignment(newId, null, employeeId);
+  document.getElementById("addForm").style.display = "none";
+  activeFormPrefix = null;
+  deactivatePlacement();
+  if (tempMarker) { fleetMap.removeLayer(tempMarker); tempMarker = null; }
+  saveData();
+  renderFleet();
+};
+
+document.getElementById("saveEmployee").onclick = () => {
+  const name = document.getElementById("employeeName").value.trim();
+  const role = document.getElementById("employeeRole").value.trim();
+  const email = document.getElementById("employeeEmail").value.trim();
+  const phone = document.getElementById("employeePhone").value.trim();
+  if (!name || !role) return alert("Name and Role are required.");
+  const newId = employees.length ? Math.max(...employees.map(e => e.id)) + 1 : 1;
+  employees.push({id: newId, name, role, email, phone});
+  document.getElementById("addEmployeeForm").style.display = "none";
+  saveData();
+  renderFleet();
+};
+
+document.querySelectorAll(".inlineForm button[id^='cancel']").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".inlineForm").forEach(f => f.style.display = "none");
+    activeFormPrefix = null;
+    deactivatePlacement();
+    if (tempMarker) { fleetMap.removeLayer(tempMarker); tempMarker = null; }
+    window.tempLat = null;
+    window.tempLng = null;
+  };
+});
+
+function deleteVehicle(i){
+  if (confirm("Delete this vehicle?")) {
+    vehicles.splice(i, 1);
+    saveData();
+    renderFleet();
+  }
+}
+
+function toggleFullscreen(){
+  const container = document.getElementById("orgChartDiv");
+  container.classList.toggle("fullscreen");
+}
+
+document.getElementById("fleetSearch").addEventListener("input", function(){
+  const val = this.value.toLowerCase();
+  document.querySelectorAll("#fleetTableBody tr").forEach(tr => {
+    tr.style.display = Array.from(tr.cells).some(td => td.textContent.toLowerCase().includes(val)) ? "" : "none";
+  });
+});
+
+renderFleet();
+</script>
+</body>
+</html>
